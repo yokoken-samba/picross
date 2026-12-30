@@ -55,6 +55,14 @@
   .row input[type=range] { flex: 1; }
   .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
   .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .seg.small { margin: 0; flex: 1; }
+  .seg.small button { font-size: 13px; padding: 8px 2px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cchip { width: 36px; height: 36px; border-radius: 9px; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line);
+    position: relative; padding: 0; opacity: .45; }
+  .cchip.on { box-shadow: 0 0 0 3px var(--accent); opacity: 1; }
+  .cchip.on::after { content: '✓'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: bold; text-shadow: 0 0 3px #000, 0 0 2px #000; }
   .previews { display: flex; gap: 10px; justify-content: center; }
   .previews figure { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
   .previews canvas { width: 150px; height: 150px; object-fit: contain; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
@@ -123,17 +131,41 @@
           <option value="20">20</option><option value="25">25</option>
         </select>
         <select id="optShape">
-          <option value="square">正方形（中央を切り抜き）</option>
-          <option value="ratio">画像の縦横比</option>
+          <option value="ratio" selected>縦横比そのまま</option>
+          <option value="square">正方形</option>
         </select>
       </div>
-      <div class="row"><label>しきい値</label>
+      <div class="row"><label>背景</label>
+        <button class="chip on" id="optBg">背景を消す</button>
+        <button class="chip on" id="optFit">対象に合わせて切り抜く</button>
+      </div>
+      <div class="row" id="rowBgMethod"><label>背景の判定</label>
+        <select id="optBgMethod">
+          <option value="auto" selected>おまかせ</option>
+          <option value="simple">無地の背景向け</option>
+          <option value="busy">にぎやかな背景向け</option>
+        </select>
+      </div>
+      <div class="row" id="rowTol"><label>背景の範囲</label><input type="range" id="optTol" min="10" max="150" value="55"></div>
+      <div class="row"><label>作り方</label>
+        <div class="seg small" id="optMode">
+          <button data-m="colors" class="on">色えらび</button><button data-m="silhouette">シルエット</button><button data-m="outline">輪郭</button><button data-m="light">明暗</button>
+        </div>
+      </div>
+      <div class="row"><label>色数</label>
+        <select id="optK"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
+        <label style="min-width:0">なめらか</label>
+        <select id="optSmooth"><option value="0">なし</option><option value="1" selected>少し</option><option value="2">強め</option></select>
+      </div>
+      <div class="row" id="rowColors"><label>塗る色</label><div id="colorChips" class="chips"></div></div>
+      <div class="row" id="rowTh" hidden><label>しきい値</label>
         <input type="range" id="optTh" min="1" max="255" value="128">
         <button class="chip on" id="optAuto">自動</button>
       </div>
       <div class="row">
         <button class="chip" id="optInv">白黒反転</button>
         <button class="chip" id="optDenoise">孤立マス除去</button>
+        <button class="chip on" id="optFlat">イラスト風の色</button>
       </div>
       <div class="previews">
         <figure><canvas id="pvBin"></canvas><figcaption>問題（塗るマス）</figcaption></figure>
@@ -381,57 +413,339 @@ $$('[data-back]').forEach(b => b.addEventListener('click', () => { stopTimer(); 
 $('#btnMaker').addEventListener('click', () => show('maker'));
 
 /* ---------- 画像 → ピクロス ---------- */
-const MK = { img: null, cells: null, w: 0, h: 0, auto: true, inv: false, denoise: false, sol: null, fixed: null, colors: null };
+const MK = {
+  img: null, an: null, w: 0, h: 0, cells: null, fgm: null, pal: null, sel: null, bgFail: false,
+  auto: true, inv: false, denoise: false, bg: true, fit: true, flat: true, mode: 'colors',
+  sol: null, fixed: null, colors: null,
+};
+const lumOf = c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+const hexOf = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+
+// 減色用 k-means（初期値は最も暗い色から順に遠い色を選ぶので、目などの差し色が残りやすい）
+function kmeans(pts, K, iters = 12) {
+  if (!pts.length) return { centers: [], labels: new Int32Array(0), counts: [] };
+  const centers = [pts.reduce((a, b) => lumOf(b) < lumOf(a) ? b : a).slice()];
+  while (centers.length < K) {
+    let best = null, bd = 0;
+    for (const p of pts) { const d = Math.min(...centers.map(c => dist2(p, c))); if (d > bd) { bd = d; best = p; } }
+    if (!best) break;
+    centers.push(best.slice());
+  }
+  const labels = new Int32Array(pts.length);
+  let counts = [];
+  for (let it = 0; it < iters; it++) {
+    const sum = centers.map(() => [0, 0, 0]); counts = centers.map(() => 0);
+    pts.forEach((p, i) => {
+      let bi = 0, bd = Infinity;
+      centers.forEach((c, j) => { const d = dist2(p, c); if (d < bd) { bd = d; bi = j; } });
+      labels[i] = bi; counts[bi]++; sum[bi][0] += p[0]; sum[bi][1] += p[1]; sum[bi][2] += p[2];
+    });
+    centers.forEach((c, j) => { if (counts[j]) for (let t = 0; t < 3; t++) c[t] = sum[j][t] / counts[j]; });
+  }
+  return { centers, labels, counts };
+}
+
 $('#fileInput').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const url = URL.createObjectURL(f), img = new Image();
   img.onload = () => {
-    MK.img = img; MK.auto = true; $('#optAuto').classList.add('on');
+    URL.revokeObjectURL(url);
+    MK.img = img; MK.auto = true; MK.sel = null; $('#optAuto').classList.add('on');
     $('#optName').value = f.name.replace(/\.[^.]+$/, '').slice(0, 20);
     $('#makerOpts').hidden = false;
-    sampleImage();
+    analyze(); computeMask(); sampleImage();
   };
   img.onerror = () => toast('画像を読み込めませんでした');
   img.src = url;
   e.target.value = '';
 });
-function sampleImage() {
-  const img = MK.img, N = +$('#optSize').value, iw = img.naturalWidth, ih = img.naturalHeight;
-  let w = N, h = N, sx = 0, sy = 0, sw = iw, sh = ih;
-  if ($('#optShape').value === 'square') {
-    const m = Math.min(iw, ih); sx = (iw - m) / 2; sy = (ih - m) / 2; sw = sh = m;
-  } else if (iw >= ih) h = Math.max(5, Math.round(N * ih / iw));
-  else w = Math.max(5, Math.round(N * iw / ih));
-  // 各マスを k×k ピクセルの平均で求める（縮小時のギザつき防止）
-  const k = Math.max(1, Math.ceil(400 / Math.max(w, h)));
-  const cv = document.createElement('canvas'); cv.width = w * k; cv.height = h * k;
+
+// 画像全体を解析用に縮小し、外周の色から背景色の候補を求める
+function analyze() {
+  const img = MK.img, s = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight));
+  const aw = Math.max(1, Math.round(img.naturalWidth * s)), ah = Math.max(1, Math.round(img.naturalHeight * s));
+  const cv = document.createElement('canvas'); cv.width = aw; cv.height = ah;
   const c = cv.getContext('2d', { willReadFrequently: true });
   c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
-  c.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-  const d = c.getImageData(0, 0, cv.width, cv.height).data;
-  const cells = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let r = 0, g = 0, b = 0, a = 0;
-    for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) {
-      const i = ((y * k + yy) * cv.width + x * k + xx) * 4, al = d[i + 3];
-      r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+  c.drawImage(img, 0, 0, aw, ah);
+  const d = c.getImageData(0, 0, aw, ah).data;
+  const border = [];
+  const push = i => { if (d[i * 4 + 3] >= 128) border.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]); };
+  for (let x = 0; x < aw; x++) { push(x); push((ah - 1) * aw + x); }
+  for (let y = 1; y < ah - 1; y++) { push(y * aw); push(y * aw + aw - 1); }
+  const km = kmeans(border, 3);
+  const bgRef = km.centers.filter((_, j) => km.counts[j] >= border.length * 0.1);
+  MK.an = { w: aw, h: ah, d, bgRef };
+}
+function computeMask() {
+  const { w, h } = MK.an, n = w * h, v = +$('#optTol').value, method = $('#optBgMethod').value;
+  let mask = null;
+  MK.bgFail = false; MK.bgUsed = '';
+  if (MK.bg) {
+    if (method !== 'busy') {
+      mask = floodMask(v * v);
+      // 自動のときは、主役が画像の端に大きく接していたら「にぎやかな背景」用に切り替える
+      if (method === 'auto' && mask && borderTouch(mask, w, h) > 0.12) mask = null;
+      if (mask) MK.bgUsed = 'simple';
     }
-    const cell = a ? { r: r / a, g: g / a, b: b / a, a: a / (k * k) / 255 } : { r: 255, g: 255, b: 255, a: 0 };
-    cell.lum = 0.299 * cell.r + 0.587 * cell.g + 0.114 * cell.b;
-    cells.push(cell);
+    if (!mask && method !== 'simple') {
+      mask = fillHoles(grabMask((v - 55) * 0.8), w, h);
+      const fg = mask.reduce((a, b) => a + b, 0);
+      if (fg < n * 0.01 || fg > n * 0.98) mask = null;
+      else { const main = mainSubject(mask, w, h); if (main) mask = main; MK.bgUsed = 'busy'; }
+    }
+    if (!mask) MK.bgFail = true;
   }
-  MK.cells = cells; MK.w = w; MK.h = h;
-  MK.colors = cells.map(c => {
-    const bl = v => Math.round(v * c.a + 255 * (1 - c.a));
-    return '#' + [bl(c.r), bl(c.g), bl(c.b)].map(v => v.toString(16).padStart(2, '0')).join('');
-  });
-  if (MK.auto) $('#optTh').value = otsu(cells.filter(c => c.a >= 0.5).map(c => c.lum));
+  MK.an.mask = mask || new Uint8Array(n).fill(1);
+}
+// 外周から背景色に近い画素をたどって背景を消す（内側の同色部分は残る）
+function floodMask(t2) {
+  const { w: aw, h: ah, d, bgRef } = MK.an, n = aw * ah;
+  const mask = new Uint8Array(n).fill(1), cand = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (d[i * 4 + 3] < 128) { cand[i] = 1; continue; }
+    const p = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+    for (const r of bgRef) if (dist2(p, r) < t2) { cand[i] = 1; break; }
+  }
+  const q = new Int32Array(n); let qh = 0, qt = 0;
+  const add = i => { if (cand[i] && mask[i]) { mask[i] = 0; q[qt++] = i; } };
+  for (let x = 0; x < aw; x++) { add(x); add((ah - 1) * aw + x); }
+  for (let y = 0; y < ah; y++) { add(y * aw); add(y * aw + aw - 1); }
+  while (qh < qt) {
+    const i = q[qh++], x = i % aw;
+    if (x > 0) add(i - 1);
+    if (x < aw - 1) add(i + 1);
+    if (i >= aw) add(i - aw);
+    if (i < n - aw) add(i + aw);
+  }
+  const fg = mask.reduce((a, b) => a + b, 0);
+  if (fg < n * 0.01 || fg > n * 0.98) return null;
+  return mainSubject(mask, aw, ah) || mask;
+}
+function borderTouch(m, w, h) {
+  let on = 0;
+  for (let x = 0; x < w; x++) on += m[x] + m[(h - 1) * w + x];
+  for (let y = 0; y < h; y++) on += m[y * w] + m[y * w + w - 1];
+  return on / (2 * (w + h));
+}
+// 簡易 GrabCut: 中央を主役・外周を背景の見本にして色で分類し、結果から見本を作り直すのを繰り返す
+function grabMask(bias) {
+  const { w, h, d } = MK.an, n = w * h;
+  const px = i => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+  const bw = Math.max(2, Math.round(Math.min(w, h) * 0.04));
+  const sample = (pred, max = 3000) => {
+    const out = [];
+    for (let i = 0; i < n; i += 3) if (d[i * 4 + 3] >= 128 && pred(i)) out.push(i);
+    const k = Math.max(1, out.length / max);
+    return Array.from({ length: Math.min(max, out.length) }, (_, j) => px(out[Math.floor(j * k)]));
+  };
+  let isFg = i => { const x = (i % w) / w - 0.5, y = ((i / w) | 0) / h - 0.5; return x * x / 0.09 + y * y / 0.12 < 1; };
+  let isBg = i => { const x = i % w, y = (i / w) | 0; return x < bw || y < bw || x >= w - bw || y >= h - bw; };
+  const cls = new Uint8Array(n), score = new Float32Array(n);
+  const near = (p, cs) => { let m = Infinity; for (const c of cs) m = Math.min(m, dist2(p, c)); return Math.sqrt(m); };
+  for (let it = 0; it < 4; it++) {
+    const fgC = kmeans(sample(isFg), 5, 8).centers, bgC = kmeans(sample(isBg), 6, 8).centers;
+    if (!fgC.length || !bgC.length) break;
+    for (let i = 0; i < n; i++) {
+      if (d[i * 4 + 3] < 128) { score[i] = -999; continue; }
+      const p = px(i);
+      score[i] = near(p, bgC) - near(p, fgC);
+    }
+    const sb = blurF(score, w, h, Math.max(1, Math.round(Math.min(w, h) * 0.01)));
+    for (let i = 0; i < n; i++) cls[i] = sb[i] > bias ? 1 : 0;
+    isFg = i => cls[i] === 1; isBg = i => cls[i] === 0;
+  }
+  return cls;
+}
+function blurF(a, w, h, r) {
+  const W = w + 1, S = new Float64Array(W * (h + 1)), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    S[(y + 1) * W + x + 1] = a[y * w + x] + S[y * W + x + 1] + S[(y + 1) * W + x] - S[y * W + x];
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      o[y * w + x] = (S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+    }
+  }
+  return o;
+}
+function fillHoles(m, w, h) {
+  const n = w * h, seen = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0;
+  const add = i => { if (!m[i] && !seen[i]) { seen[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { add(x); add((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { add(y * w); add(y * w + w - 1); }
+  while (qh < qt) {
+    const i = q[qh++], x = i % w;
+    if (x > 0) add(i - 1);
+    if (x < w - 1) add(i + 1);
+    if (i >= w) add(i - w);
+    if (i < n - w) add(i + w);
+  }
+  for (let i = 0; i < n; i++) if (!m[i] && !seen[i]) m[i] = 1;
+  return m;
+}
+function boxSums(a, w, h) {
+  const W = w + 1, S = new Int32Array(W * (h + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    S[(y + 1) * W + x + 1] = a[y * w + x] + S[y * W + x + 1] + S[(y + 1) * W + x] - S[y * W + x];
+  return S;
+}
+function morph(a, w, h, r, erode) {
+  const S = boxSums(a, w, h), W = w + 1, o = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const s = S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0];
+      o[y * w + x] = erode ? (s === (x1 - x0) * (y1 - y0) ? 1 : 0) : (s > 0 ? 1 : 0);
+    }
+  }
+  return o;
+}
+// 枝や電線のような細い部分を削り、大きなかたまり（主役）だけを残す
+function mainSubject(mask, w, h) {
+  const r = Math.max(1, Math.round(Math.max(w, h) * 0.012));
+  const open = morph(morph(mask, w, h, r, true), w, h, r, false);
+  const comp = new Int32Array(w * h).fill(-1), sizes = [], q = new Int32Array(w * h);
+  for (let s = 0; s < w * h; s++) {
+    if (!open[s] || comp[s] >= 0) continue;
+    const id = sizes.length; let qh = 0, qt = 0; q[qt++] = s; comp[s] = id;
+    while (qh < qt) {
+      const i = q[qh++], x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j >= 0 && j < w * h && open[j] && comp[j] < 0) { comp[j] = id; q[qt++] = j; }
+      }
+    }
+    sizes.push(qt);
+  }
+  if (!sizes.length) return null;
+  const max = Math.max(...sizes);
+  if (max < w * h * 0.01) return null;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) if (comp[i] >= 0 && sizes[comp[i]] >= max * 0.25) out[i] = 1;
+  return out;
+}
+function cropRect(square) {
+  const { w: aw, h: ah, mask } = MK.an;
+  let x0 = 0, y0 = 0, x1 = aw, y1 = ah;
+  const useFit = MK.bg && MK.fit && !MK.bgFail;
+  if (useFit) {
+    x0 = aw; y0 = ah; x1 = 0; y1 = 0;
+    for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (mask[y * aw + x]) {
+      if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; if (y >= y1) y1 = y + 1;
+    }
+    const m = Math.max(x1 - x0, y1 - y0) * 0.06;
+    x0 -= m; y0 -= m; x1 += m; y1 += m;
+  }
+  if (square) {
+    const s = useFit ? Math.max(x1 - x0, y1 - y0) : Math.min(aw, ah);
+    const fitAxis = (a0, a1, len) => {
+      let b0 = (a0 + a1) / 2 - s / 2;
+      b0 = s <= len ? Math.max(0, Math.min(len - s, b0)) : (len - s) / 2;
+      return [b0, b0 + s];
+    };
+    [x0, x1] = fitAxis(x0, x1, aw); [y0, y1] = fitAxis(y0, y1, ah);
+  }
+  return { x0, y0, x1, y1 };
+}
+function majority(a, w, h, iters) {
+  for (let it = 0; it < iters; it++) {
+    const src = a.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let on = 0, tot = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        tot++; on += src[yy * w + xx];
+      }
+      a[y * w + x] = on * 2 > tot ? 1 : on * 2 < tot ? 0 : src[y * w + x];
+    }
+  }
+  return a;
+}
+// level 1: 周囲8マスのうち7マス以上と違う「とげ・穴」だけ直す（耳先などの形は残す） / level 2: 多数決でならす
+function smoothGrid(a, w, h, level) {
+  if (level >= 2) return majority(a, w, h, 1);
+  if (level < 1) return a;
+  const src = a.slice();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let diff = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const xx = x + dx, yy = y + dy;
+      const v = xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : src[yy * w + xx];
+      if (v !== src[y * w + x]) diff++;
+    }
+    if (diff >= 7) a[y * w + x] = src[y * w + x] ^ 1;
+  }
+  return a;
+}
+// 切り抜き範囲をマスに分け、各マスの「対象らしさ」と色を求めて減色する
+function sampleImage() {
+  const { w: aw, h: ah, d, mask } = MK.an;
+  const N = +$('#optSize').value, square = $('#optShape').value === 'square';
+  const r = cropRect(square), cw = r.x1 - r.x0, ch = r.y1 - r.y0;
+  let w = N, h = N;
+  if (!square) { if (cw >= ch) h = Math.max(5, Math.round(N * ch / cw)); else w = Math.max(5, Math.round(N * cw / ch)); }
+  const cells = [], bgSum = [0, 0, 0]; let bgN = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const px0 = Math.floor(r.x0 + cw * x / w), px1 = Math.max(px0 + 1, Math.ceil(r.x0 + cw * (x + 1) / w));
+    const py0 = Math.floor(r.y0 + ch * y / h), py1 = Math.max(py0 + 1, Math.ceil(r.y0 + ch * (y + 1) / h));
+    const fs = [0, 0, 0], as = [0, 0, 0]; let fn = 0, tot = 0;
+    for (let py = py0; py < py1; py++) for (let px = px0; px < px1; px++) {
+      tot++;
+      let col = [255, 255, 255], fgPx = 0;
+      if (px >= 0 && py >= 0 && px < aw && py < ah) {
+        const i = py * aw + px, a = d[i * 4 + 3] / 255;
+        col = [0, 1, 2].map(t => d[i * 4 + t] * a + 255 * (1 - a));
+        fgPx = mask[i];
+      }
+      for (let t = 0; t < 3; t++) as[t] += col[t];
+      if (fgPx) { fn++; for (let t = 0; t < 3; t++) fs[t] += col[t]; }
+      else { bgN++; for (let t = 0; t < 3; t++) bgSum[t] += col[t]; }
+    }
+    const avg = as.map(v => v / tot);
+    const fgc = fn ? fs.map(v => v / fn) : avg;
+    cells.push({ fg: fn / tot, col: fgc, avg, lum: lumOf(fgc), label: -1 });
+  }
+  const smooth = +$('#optSmooth').value;
+  const fgm = smoothGrid(cells.map(c => c.fg >= 0.5 ? 1 : 0), w, h, smooth);
+  const idx = [];
+  fgm.forEach((v, i) => { if (v) idx.push(i); });
+  const km = kmeans(idx.map(i => cells[i].col), +$('#optK').value);
+  // 明るさ順に並べ替えて、色チップの並びを安定させる
+  const order = km.centers.map((c, j) => j).sort((a, b) => lumOf(km.centers[a]) - lumOf(km.centers[b]));
+  const remap = []; order.forEach((j, k) => { remap[j] = k; });
+  const pal = order.map(j => km.centers[j]);
+  idx.forEach((ci, k) => { cells[ci].label = remap[km.labels[k]]; });
+  const bgCol = bgN ? bgSum.map(v => v / bgN) : [255, 255, 255];
+  MK.cells = cells; MK.fgm = fgm; MK.w = w; MK.h = h; MK.pal = pal;
+  MK.colors = cells.map((c, i) => MK.flat
+    ? hexOf(fgm[i] ? pal[c.label] : (MK.bg && !MK.bgFail ? bgCol : c.avg))
+    : hexOf(c.avg));
+  if (!MK.sel || MK.sel.length !== pal.length) {
+    const removed = MK.bg && !MK.bgFail;
+    MK.sel = pal.map((c, k) => removed ? !(k === pal.length - 1 && pal.length > 1 && lumOf(c) > 200) : k < pal.length - 1 || pal.length === 1);
+  }
+  renderChips();
   binarize();
+}
+function renderChips() {
+  const box = $('#colorChips'); box.innerHTML = '';
+  MK.pal.forEach((c, k) => {
+    const b = document.createElement('button');
+    b.className = 'cchip' + (MK.sel[k] ? ' on' : '');
+    b.style.background = hexOf(c);
+    b.addEventListener('click', () => { MK.sel[k] = !MK.sel[k]; b.classList.toggle('on', MK.sel[k]); binarize(); });
+    box.append(b);
+  });
 }
 function otsu(vals) {
   if (!vals.length) return 128;
   const hist = new Array(256).fill(0);
-  vals.forEach(v => hist[Math.min(255, v | 0)]++);
+  vals.forEach(v => hist[Math.max(0, Math.min(255, v | 0))]++);
   const total = vals.length; let sum = 0;
   for (let i = 0; i < 256; i++) sum += i * hist[i];
   let sumB = 0, wB = 0, max = -1, th = 128;
@@ -445,8 +759,30 @@ function otsu(vals) {
   return th;
 }
 function binarize() {
-  const th = +$('#optTh').value, { w, h } = MK;
-  let sol = MK.cells.map(c => c.a < 0.5 ? 0 : ((c.lum < th) !== MK.inv ? 1 : 0));
+  const { w, h, cells, fgm, mode } = MK;
+  $('#rowColors').hidden = mode !== 'colors';
+  $('#rowTh').hidden = mode !== 'light';
+  $('#rowTol').hidden = $('#rowBgMethod').hidden = !MK.bg;
+  if (MK.auto) $('#optTh').value = otsu(cells.filter((c, i) => fgm[i]).map(c => c.lum));
+  const th = +$('#optTh').value;
+  let sol;
+  if (mode === 'silhouette') sol = Array.from(fgm);
+  else if (mode === 'light') sol = cells.map((c, i) => fgm[i] && c.lum < th ? 1 : 0);
+  else if (mode === 'colors') sol = cells.map((c, i) => fgm[i] && MK.sel[c.label] ? 1 : 0);
+  else {
+    const fg = (x, y) => x >= 0 && y >= 0 && x < w && y < h && fgm[y * w + x];
+    // 明るさが大きく違う色の境目だけを内側の線にする（縞模様などの細かい境目は無視）
+    const L = i => lumOf(MK.pal[cells[i].label]);
+    const edge = (i, x, y) => fg(x, y) && L(y * w + x) - L(i) > 70;
+    sol = cells.map((c, i) => {
+      const x = i % w, y = (i / w) | 0;
+      if (!fgm[i]) return 0;
+      if (!fg(x - 1, y) || !fg(x + 1, y) || !fg(x, y - 1) || !fg(x, y + 1)) return 1;
+      return edge(i, x - 1, y) || edge(i, x + 1, y) || edge(i, x, y - 1) || edge(i, x, y + 1) ? 1 : 0;
+    });
+  }
+  if (MK.inv) sol = sol.map(v => v ^ 1);
+  if (mode === 'colors' || mode === 'light') smoothGrid(sol, w, h, +$('#optSmooth').value);
   if (MK.denoise) {
     const src = sol.slice();
     sol = src.map((v, i) => {
@@ -469,14 +805,27 @@ function renderPreview() {
   if (res.unknown === 0) msg += '✅ 推測なしのロジックで解けます（答えは1つ）';
   else msg += `⚠️ ロジックだけでは ${res.unknown} マスが確定しません（推測が必要／答えが複数の可能性）`;
   if (MK.fixed) msg += '<br>🔧 自動補正済み';
-  if (ratio < 0.1 || ratio > 0.9) msg += '<br>💡 塗るマスが偏っています。しきい値や反転を調整すると遊びやすくなります';
+  if (MK.bg && MK.bgFail) msg += '<br>💡 背景をうまく判別できませんでした。「背景の範囲」を調整してみてください';
+  if (ratio < 0.1 || ratio > 0.9) msg += '<br>💡 塗るマスが偏っています。作り方・塗る色・反転を調整すると遊びやすくなります';
   $('#pvStatus').innerHTML = msg;
   $('#btnFix').disabled = res.unknown === 0;
 }
-$('#optSize').addEventListener('change', () => MK.img && sampleImage());
-$('#optShape').addEventListener('change', () => MK.img && sampleImage());
+const remask = () => { if (MK.img) { computeMask(); sampleImage(); } };
+let tolRaf = 0;
+['optSize', 'optShape', 'optK', 'optSmooth'].forEach(id => $('#' + id).addEventListener('change', () => MK.img && sampleImage()));
+$('#optTol').addEventListener('input', () => { cancelAnimationFrame(tolRaf); tolRaf = requestAnimationFrame(remask); });
+$('#optBgMethod').addEventListener('change', () => { MK.sel = null; remask(); });
+$('#optBg').addEventListener('click', e => { MK.bg = !MK.bg; MK.sel = null; e.target.classList.toggle('on', MK.bg); remask(); });
+$('#optFit').addEventListener('click', e => { MK.fit = !MK.fit; e.target.classList.toggle('on', MK.fit); MK.img && sampleImage(); });
+$('#optFlat').addEventListener('click', e => { MK.flat = !MK.flat; e.target.classList.toggle('on', MK.flat); MK.img && sampleImage(); });
+$('#optMode').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  MK.mode = b.dataset.m;
+  $$('#optMode button').forEach(x => x.classList.toggle('on', x === b));
+  MK.img && binarize();
+});
 $('#optTh').addEventListener('input', () => { MK.auto = false; $('#optAuto').classList.remove('on'); binarize(); });
-$('#optAuto').addEventListener('click', () => { MK.auto = true; $('#optAuto').classList.add('on'); MK.img && sampleImage(); });
+$('#optAuto').addEventListener('click', () => { MK.auto = true; $('#optAuto').classList.add('on'); MK.img && binarize(); });
 $('#optInv').addEventListener('click', e => { MK.inv = !MK.inv; e.target.classList.toggle('on', MK.inv); MK.img && binarize(); });
 $('#optDenoise').addEventListener('click', e => { MK.denoise = !MK.denoise; e.target.classList.toggle('on', MK.denoise); MK.img && binarize(); });
 $('#btnFix').addEventListener('click', () => {
