@@ -1,0 +1,10 @@
+# 画像ファイルはリポジトリに含めない
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.heic
+*.heif
+*.bmp
+

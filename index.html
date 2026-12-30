@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#2b6cb0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ピクロス工房</title>
+<style>
+  :root {
+    --bg: #f6f1e4; --panel: #fffdf6; --ink: #2a2f45; --accent: #2b6cb0; --accent2: #e8364f;
+    --muted: #8a8574; --line: #d9d1bd;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", "Meiryo", sans-serif;
+    overscroll-behavior: none; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .screen { display: none; height: 100dvh; flex-direction: column; }
+  .screen.active { display: flex; }
+  header { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+    background: var(--accent); color: #fff; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: 1px; }
+  header .title { flex: 1; font-weight: bold; font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .hbtn { background: rgba(255,255,255,.18); border: 0; border-radius: 8px; padding: 6px 10px; color: #fff; font-size: 15px; }
+  .scroll { flex: 1; overflow-y: auto; padding: 12px 12px calc(env(safe-area-inset-bottom) + 24px); }
+  h2 { font-size: 15px; margin: 18px 4px 8px; color: var(--muted); }
+  .big { display: block; width: 100%; padding: 16px; border: 0; border-radius: 14px; background: var(--accent2);
+    color: #fff; font-size: 18px; font-weight: bold; box-shadow: 0 4px 0 #b3283b; }
+  .big:active { transform: translateY(3px); box-shadow: 0 1px 0 #b3283b; }
+  .seg { display: flex; background: #e7dfcb; border-radius: 12px; padding: 4px; gap: 4px; margin-top: 12px; }
+  .seg button { flex: 1; border: 0; border-radius: 9px; padding: 10px 4px; background: transparent; font-size: 14px; }
+  .seg button.on { background: var(--panel); font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .modeNote { font-size: 12px; color: var(--muted); margin: 6px 4px 0; }
+  .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+  .pitem { position: relative; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 8px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+  .pitem canvas { width: 72px; height: 72px; image-rendering: pixelated; border-radius: 6px; background: #e9e2cf; }
+  .pitem .nm { font-size: 13px; font-weight: bold; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pitem .meta { font-size: 11px; color: var(--muted); }
+  .pitem .del { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 0;
+    background: #8a8574; color: #fff; font-size: 14px; line-height: 26px; padding: 0; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 4px; }
+
+  /* maker */
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+  .fileBtn { display: block; text-align: center; padding: 14px; border: 2px dashed var(--accent); border-radius: 12px;
+    color: var(--accent); font-weight: bold; }
+  .fileBtn input { display: none; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+  .row label { font-size: 14px; min-width: 64px; }
+  .row select, .row input[type=text] { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .row input[type=text] { flex: 1; min-width: 0; }
+  .row input[type=range] { flex: 1; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .previews { display: flex; gap: 10px; justify-content: center; }
+  .previews figure { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  .previews canvas { width: 150px; height: 150px; object-fit: contain; image-rendering: pixelated; border: 1px solid var(--line); background: #fff; }
+  #pvStatus { font-size: 14px; margin: 10px 0 4px; line-height: 1.5; }
+  .btn { border: 0; border-radius: 10px; padding: 12px; font-weight: bold; background: var(--accent); color: #fff; width: 100%; font-size: 16px; }
+  .btn.sub { background: #e7dfcb; color: var(--ink); }
+  .btn:disabled { opacity: .4; }
+
+  /* game */
+  .stats { display: flex; gap: 10px; font-variant-numeric: tabular-nums; font-weight: bold; font-size: 15px; }
+  #boardWrap { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; }
+  #boardWrap.zoom { overflow: auto; display: block; }
+  #board { touch-action: none; display: block; margin: auto; }
+  #board.pan { touch-action: pan-x pan-y; }
+  .toolbar { display: flex; gap: 6px; padding: 8px 8px calc(env(safe-area-inset-bottom) + 10px); background: var(--panel);
+    border-top: 2px solid var(--line); }
+  .tool { flex: 1; min-width: 0; border: 2px solid var(--line); background: #fff; border-radius: 12px; padding: 8px 0; font-size: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; }
+  .tool b { font-size: 22px; line-height: 1; }
+  .tool.on { border-color: var(--accent); background: #e6f0fb; color: var(--accent); }
+  .tool:disabled { opacity: .35; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(20,24,40,.6); display: none; align-items: center; justify-content: center; z-index: 10; padding: 20px; }
+  .overlay.show { display: flex; }
+  .dlg { background: var(--panel); border-radius: 18px; padding: 20px; width: min(360px, 100%); text-align: center; }
+  .dlg h3 { margin: 0 0 8px; font-size: 24px; }
+  .dlg canvas { width: 220px; height: 220px; image-rendering: pixelated; border-radius: 8px; margin: 8px auto; display: block; }
+  .dlg p { margin: 6px 0; }
+  .dlg .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .reveal { animation: pop .6s ease-out; }
+  @keyframes pop { from { transform: scale(.6) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  .toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); background: var(--accent2); color: #fff;
+    padding: 8px 16px; border-radius: 999px; font-weight: bold; z-index: 20; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<section id="menu" class="screen active">
+  <header><h1>🧩 ピクロス工房</h1></header>
+  <div class="scroll">
+    <button class="big" id="btnMaker">📷 画像からピクロスを作る</button>
+    <div class="seg" id="modeSeg">
+      <button data-mode="challenge">⏱ チャレンジ</button>
+      <button data-mode="free">🎨 フリー</button>
+    </div>
+    <p class="modeNote" id="modeNote"></p>
+    <h2>収録パズル</h2>
+    <div class="plist" id="builtinList"></div>
+    <h2>マイパズル</h2>
+    <div class="plist" id="customList"></div>
+  </div>
+</section>
+
+<section id="maker" class="screen">
+  <header><button class="hbtn" data-back>◀ 戻る</button><span class="title">画像からピクロス作成</span></header>
+  <div class="scroll">
+    <div class="card">
+      <label class="fileBtn">🖼 画像を選ぶ / 撮影する<input type="file" id="fileInput" accept="image/*"></label>
+      <p class="modeNote">🔒 画像はこの端末のブラウザ内だけで処理され、どこにも送信・アップロードされません。</p>
+    </div>
+    <div class="card" id="makerOpts" hidden>
+      <div class="row"><label>サイズ</label>
+        <select id="optSize">
+          <option value="5">5</option><option value="10">10</option><option value="15" selected>15</option>
+          <option value="20">20</option><option value="25">25</option>
+        </select>
+        <select id="optShape">
+          <option value="square">正方形（中央を切り抜き）</option>
+          <option value="ratio">画像の縦横比</option>
+        </select>
+      </div>
+      <div class="row"><label>しきい値</label>
+        <input type="range" id="optTh" min="1" max="255" value="128">
+        <button class="chip on" id="optAuto">自動</button>
+      </div>
+      <div class="row">
+        <button class="chip" id="optInv">白黒反転</button>
+        <button class="chip" id="optDenoise">孤立マス除去</button>
+      </div>
+      <div class="previews">
+        <figure><canvas id="pvBin"></canvas><figcaption>問題（塗るマス）</figcaption></figure>
+        <figure><canvas id="pvColor"></canvas><figcaption>完成イラスト</figcaption></figure>
+      </div>
+      <div id="pvStatus"></div>
+      <div class="row"><button class="btn sub" id="btnFix">🔧 ロジックで解けるよう自動補正</button></div>
+      <div class="row"><label>名前</label><input type="text" id="optName" maxlength="20" placeholder="パズル名"></div>
+      <button class="btn" id="btnCreate">▶ 保存して遊ぶ</button>
+    </div>
+  </div>
+</section>
+
+<section id="game" class="screen">
+  <header>
+    <button class="hbtn" data-back>◀</button>
+    <span class="title" id="gTitle"></span>
+    <span class="stats"><span id="gTimer">00:00</span><span id="gMiss"></span></span>
+  </header>
+  <div id="boardWrap"><canvas id="board"></canvas></div>
+  <div class="toolbar">
+    <button class="tool on" data-tool="fill"><b>■</b>塗る</button>
+    <button class="tool" data-tool="cross"><b>×</b>バツ</button>
+    <button class="tool" data-tool="pan" id="toolPan" hidden><b>✋</b>移動</button>
+    <button class="tool" id="btnUndo"><b>↶</b>戻す</button>
+    <button class="tool" id="btnHint"><b>💡</b>ヒント</button>
+    <button class="tool" id="btnZoom"><b>🔍</b>拡大</button>
+    <button class="tool" id="btnReset"><b>⟲</b>最初から</button>
+  </div>
+</section>
+
+<div class="overlay" id="resultDlg">
+  <div class="dlg">
+    <h3 id="rTitle"></h3>
+    <canvas id="rCanvas" class="reveal"></canvas>
+    <p id="rName" style="font-weight:bold;font-size:18px"></p>
+    <p id="rInfo"></p>
+    <div class="btns">
+      <button class="btn sub" id="rRetry">もう一度</button>
+      <button class="btn" id="rMenu">メニューへ</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('保存容量が不足しています'); return false; } },
+};
+const KEY = { custom: 'picross.custom', rec: 'picross.records', prog: 'picross.progress', mode: 'picross.mode' };
+
+/* ---------- 収録パズル（大文字=塗るマス、小文字/.=塗らないマス。文字は完成時の色） ---------- */
+function mk(id, name, pal, rows) {
+  const h = rows.length, w = rows[0].length, sol = [], colors = [];
+  for (const r of rows) for (const ch of r) {
+    sol.push(ch !== '.' && ch === ch.toUpperCase() ? 1 : 0);
+    colors.push(pal[ch] || pal['.']);
+  }
+  return { id: 'b-' + id, name, w, h, sol, colors, builtin: true };
+}
+const BUILTIN = [
+  mk('heart', 'ハート', { '.': '#fde8ec', R: '#e8364f' }, ['.R.R.', 'RRRRR', 'RRRRR', '.RRR.', '..R..']),
+  mk('note', 'おんぷ', { '.': '#eef3ff', K: '#2a2f45' }, ['..KKK', '..K.K', '..K..', 'KKK..', 'KKK..']),
+  mk('cat', 'ネコ', { '.': '#fff4d6', K: '#4a4a55', P: '#f39bb0', g: '#7bd389' }, [
+    'K........K', 'KK......KK', 'KKK....KKK', 'KKKKKKKKKK', 'KggKKKKggK',
+    'KggKKKKggK', 'KKKKPPKKKK', 'KKKKKKKKKK', '.KKKKKKKK.', '...KKKK...']),
+  mk('house', 'おうち', { '.': '#cfeaff', R: '#d9463b', T: '#e8c48a', B: '#7a4a2a', w: '#9fd3ff' }, [
+    '....RR....', '...RRRR...', '..RRRRRR..', '.RRRRRRRR.', 'RRRRRRRRRR',
+    '.TTTTTTTT.', '.TwwTTwwT.', '.TwwTTwwT.', '.TTTBBTTT.', '.TTTBBTTT.']),
+  mk('tree', 'もみの木', { '.': '#e6f6ff', G: '#2f9e44', B: '#8b5a2b' }, [
+    '....GG....', '...GGGG...', '..GGGGGG..', '...GGGG...', '..GGGGGG..',
+    '.GGGGGGGG.', 'GGGGGGGGGG', '....BB....', '....BB....', '...BBBB...']),
+  mk('smile', 'にっこり', { '.': '#bfe3ff', Y: '#ffcc33', k: '#3a2a1a' }, [
+    '.....YYYYY.....', '...YYYYYYYYY...', '..YYYYYYYYYYY..', '.YYYYYYYYYYYYY.', '.YYYkkYYYkkYYY.',
+    'YYYYkkYYYkkYYYY', 'YYYYkkYYYkkYYYY', 'YYYYYYYYYYYYYYY', 'YYYYYYYYYYYYYYY', 'YYkYYYYYYYYYkYY',
+    '.YYkYYYYYYYkYY.', '.YYYkkkkkkkYYY.', '..YYYYYYYYYYY..', '...YYYYYYYYY...', '.....YYYYY.....']),
+];
+
+/* ---------- ロジック ---------- */
+function runs(arr) {
+  const r = []; let n = 0;
+  for (const v of arr) { if (v === 1) n++; else if (n) { r.push(n); n = 0; } }
+  if (n) r.push(n);
+  return r;
+}
+function rowOf(a, w, y) { return Array.from(a.slice(y * w, y * w + w)); }
+function colOf(a, w, h, x) { const r = []; for (let y = 0; y < h; y++) r.push(a[y * w + x]); return r; }
+function cluesOf(sol, w, h) {
+  const rows = [], cols = [];
+  for (let y = 0; y < h; y++) rows.push(runs(rowOf(sol, w, y)));
+  for (let x = 0; x < w; x++) cols.push(runs(colOf(sol, w, h, x)));
+  return { rows, cols };
+}
+const sameArr = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// 1ライン解析: line は -1=未確定, 0=空白, 1=塗り。結果を返す（矛盾なら null）
+function solveLine(clue, line) {
+  const n = line.length, k = clue.length, K = k + 1;
+  const zp = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) zp[i + 1] = zp[i] + (line[i] === 0 ? 1 : 0);
+  const blockOk = (i, j) => {
+    const c = clue[j];
+    if (i + c > n || zp[i + c] - zp[i] !== 0) return -1;
+    if (i + c === n) return n;
+    return line[i + c] !== 1 ? i + c + 1 : -1;
+  };
+  const F = new Uint8Array((n + 1) * K);
+  F[n * K + k] = 1;
+  for (let i = n - 1; i >= 0; i--) for (let j = k; j >= 0; j--) {
+    let ok = line[i] !== 1 && F[(i + 1) * K + j];
+    if (!ok && j < k) { const nx = blockOk(i, j); if (nx >= 0 && F[nx * K + j + 1]) ok = 1; }
+    F[i * K + j] = ok ? 1 : 0;
+  }
+  if (!F[0]) return null;
+  const R = new Uint8Array((n + 1) * K), canF = new Uint8Array(n), canE = new Uint8Array(n);
+  R[0] = 1;
+  for (let i = 0; i < n; i++) for (let j = 0; j <= k; j++) {
+    if (!R[i * K + j]) continue;
+    if (line[i] !== 1 && F[(i + 1) * K + j]) { canE[i] = 1; R[(i + 1) * K + j] = 1; }
+    if (j < k) {
+      const nx = blockOk(i, j);
+      if (nx >= 0 && F[nx * K + j + 1]) {
+        for (let t = i; t < i + clue[j]; t++) canF[t] = 1;
+        if (nx > i + clue[j]) canE[i + clue[j]] = 1;
+        R[nx * K + j + 1] = 1;
+      }
+    }
+  }
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = canF[i] && !canE[i] ? 1 : canE[i] && !canF[i] ? 0 : -1;
+  return out;
+}
+// ラインロジックのみで解く。unknown=0 なら推測なしで一意に解ける
+function solveGrid(w, h, clues) {
+  const g = new Int8Array(w * h).fill(-1);
+  const dirtyR = new Uint8Array(h).fill(1), dirtyC = new Uint8Array(w).fill(1);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let y = 0; y < h; y++) {
+      if (!dirtyR[y]) continue; dirtyR[y] = 0;
+      const res = solveLine(clues.rows[y], rowOf(g, w, y));
+      if (!res) return { contradiction: true, unknown: w * h, grid: g };
+      for (let x = 0; x < w; x++) if (g[y * w + x] === -1 && res[x] !== -1) { g[y * w + x] = res[x]; dirtyC[x] = 1; changed = true; }
+    }
+    for (let x = 0; x < w; x++) {
+      if (!dirtyC[x]) continue; dirtyC[x] = 0;
+      const res = solveLine(clues.cols[x], colOf(g, w, h, x));
+      if (!res) return { contradiction: true, unknown: w * h, grid: g };
+      for (let y = 0; y < h; y++) if (g[y * w + x] === -1 && res[y] !== -1) { g[y * w + x] = res[y]; dirtyR[y] = 1; changed = true; }
+    }
+  }
+  let unknown = 0;
+  for (const v of g) if (v === -1) unknown++;
+  return { contradiction: false, unknown, grid: g };
+}
+// 未確定マスを少しずつ反転して、推測なしで解ける問題に近づける
+function makeSolvable(sol, w, h, maxIter = 300) {
+  let cur = sol.slice(), res = solveGrid(w, h, cluesOf(cur, w, h)), flips = 0;
+  for (let it = 0; it < maxIter && res.unknown > 0; it++) {
+    const unk = [];
+    res.grid.forEach((v, i) => { if (v === -1) unk.push(i); });
+    let best = null;
+    for (let s = 0; s < Math.min(8, unk.length); s++) {
+      const i = unk[(Math.random() * unk.length) | 0];
+      const cand = cur.slice(); cand[i] ^= 1;
+      const r = solveGrid(w, h, cluesOf(cand, w, h));
+      if (!best || r.unknown < best.r.unknown) best = { cand, r };
+    }
+    cur = best.cand; res = best.r; flips++;
+  }
+  return { sol: cur, solved: res.unknown === 0, flips };
+}
+
+/* ---------- 共通UI ---------- */
+function show(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+let toastT;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1400);
+}
+const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };
+function drawPixels(cv, p, mode) {
+  cv.width = p.w; cv.height = p.h;
+  const c = cv.getContext('2d');
+  for (let i = 0; i < p.w * p.h; i++) {
+    c.fillStyle = mode === 'bin' ? (p.sol[i] ? '#2a2f45' : '#ffffff') : p.colors[i];
+    c.fillRect(i % p.w, (i / p.w) | 0, 1, 1);
+  }
+}
+
+/* ---------- メニュー ---------- */
+let mode = LS.get(KEY.mode, 'challenge');
+function renderMode() {
+  $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  $('#modeNote').textContent = mode === 'challenge'
+    ? '制限時間30分。間違えて塗るとペナルティ（2→4→8分）。'
+    : '時間無制限・ミス判定なし。数字に合えばクリア。';
+}
+$('#modeSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  mode = b.dataset.mode; LS.set(KEY.mode, mode); renderMode();
+});
+function puzzleItem(p, onDelete) {
+  const rec = LS.get(KEY.rec, {})[p.id];
+  const el = document.createElement('div'); el.className = 'pitem';
+  const cv = document.createElement('canvas');
+  if (rec && rec.cleared) drawPixels(cv, p, 'color');
+  else {
+    cv.width = 72; cv.height = 72;
+    const c = cv.getContext('2d'); c.fillStyle = '#9b927b'; c.font = 'bold 40px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('?', 36, 38);
+  }
+  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = rec && rec.cleared ? p.name : '？？？';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.textContent = `${p.w}×${p.h}` + (rec && rec.best != null ? ` ・ ${fmt(rec.best)}` : '') + (LS.get(KEY.prog, {})[p.id] ? ' ・ 途中' : '');
+  el.append(cv, nm, meta);
+  el.addEventListener('click', () => startGame(p));
+  if (onDelete) {
+    const d = document.createElement('button'); d.className = 'del'; d.textContent = '×';
+    d.addEventListener('click', e => { e.stopPropagation(); if (confirm(`「${p.name}」を削除しますか？`)) onDelete(); });
+    el.append(d);
+  }
+  return el;
+}
+function renderMenu() {
+  renderMode();
+  const bl = $('#builtinList'); bl.innerHTML = '';
+  BUILTIN.forEach(p => bl.append(puzzleItem(p)));
+  const cl = $('#customList'); cl.innerHTML = '';
+  const custom = LS.get(KEY.custom, []);
+  if (!custom.length) cl.innerHTML = '<div class="empty">まだありません。画像から作ってみましょう！</div>';
+  custom.forEach(p => cl.append(puzzleItem(p, () => {
+    LS.set(KEY.custom, LS.get(KEY.custom, []).filter(q => q.id !== p.id));
+    const pr = LS.get(KEY.prog, {}); delete pr[p.id]; LS.set(KEY.prog, pr);
+    renderMenu();
+  })));
+}
+$$('[data-back]').forEach(b => b.addEventListener('click', () => { stopTimer(); renderMenu(); show('menu'); }));
+$('#btnMaker').addEventListener('click', () => show('maker'));
+
+/* ---------- 画像 → ピクロス ---------- */
+const MK = { img: null, cells: null, w: 0, h: 0, auto: true, inv: false, denoise: false, sol: null, fixed: null, colors: null };
+$('#fileInput').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => {
+    MK.img = img; MK.auto = true; $('#optAuto').classList.add('on');
+    $('#optName').value = f.name.replace(/\.[^.]+$/, '').slice(0, 20);
+    $('#makerOpts').hidden = false;
+    sampleImage();
+  };
+  img.onerror = () => toast('画像を読み込めませんでした');
+  img.src = url;
+  e.target.value = '';
+});
+function sampleImage() {
+  const img = MK.img, N = +$('#optSize').value, iw = img.naturalWidth, ih = img.naturalHeight;
+  let w = N, h = N, sx = 0, sy = 0, sw = iw, sh = ih;
+  if ($('#optShape').value === 'square') {
+    const m = Math.min(iw, ih); sx = (iw - m) / 2; sy = (ih - m) / 2; sw = sh = m;
+  } else if (iw >= ih) h = Math.max(5, Math.round(N * ih / iw));
+  else w = Math.max(5, Math.round(N * iw / ih));
+  // 各マスを k×k ピクセルの平均で求める（縮小時のギザつき防止）
+  const k = Math.max(1, Math.ceil(400 / Math.max(w, h)));
+  const cv = document.createElement('canvas'); cv.width = w * k; cv.height = h * k;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  const d = c.getImageData(0, 0, cv.width, cv.height).data;
+  const cells = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0, a = 0;
+    for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) {
+      const i = ((y * k + yy) * cv.width + x * k + xx) * 4, al = d[i + 3];
+      r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al;
+    }
+    const cell = a ? { r: r / a, g: g / a, b: b / a, a: a / (k * k) / 255 } : { r: 255, g: 255, b: 255, a: 0 };
+    cell.lum = 0.299 * cell.r + 0.587 * cell.g + 0.114 * cell.b;
+    cells.push(cell);
+  }
+  MK.cells = cells; MK.w = w; MK.h = h;
+  MK.colors = cells.map(c => {
+    const bl = v => Math.round(v * c.a + 255 * (1 - c.a));
+    return '#' + [bl(c.r), bl(c.g), bl(c.b)].map(v => v.toString(16).padStart(2, '0')).join('');
+  });
+  if (MK.auto) $('#optTh').value = otsu(cells.filter(c => c.a >= 0.5).map(c => c.lum));
+  binarize();
+}
+function otsu(vals) {
+  if (!vals.length) return 128;
+  const hist = new Array(256).fill(0);
+  vals.forEach(v => hist[Math.min(255, v | 0)]++);
+  const total = vals.length; let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, max = -1, th = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue;
+    const wF = total - wB; if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (sum - sumB) / wF, bt = wB * wF * (mB - mF) ** 2;
+    if (bt > max) { max = bt; th = t + 1; }
+  }
+  return th;
+}
+function binarize() {
+  const th = +$('#optTh').value, { w, h } = MK;
+  let sol = MK.cells.map(c => c.a < 0.5 ? 0 : ((c.lum < th) !== MK.inv ? 1 : 0));
+  if (MK.denoise) {
+    const src = sol.slice();
+    sol = src.map((v, i) => {
+      const x = i % w, y = (i / w) | 0;
+      const nb = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]
+        .map(([a, b]) => a < 0 || b < 0 || a >= w || b >= h ? 0 : src[b * w + a]);
+      return nb.every(n => n !== v) ? v ^ 1 : v;
+    });
+  }
+  MK.sol = sol; MK.fixed = null;
+  renderPreview();
+}
+function renderPreview() {
+  const sol = MK.fixed || MK.sol, { w, h } = MK;
+  drawPixels($('#pvBin'), { w, h, sol }, 'bin');
+  drawPixels($('#pvColor'), { w, h, colors: MK.colors }, 'color');
+  const ratio = sol.reduce((a, b) => a + b, 0) / sol.length;
+  const res = solveGrid(w, h, cluesOf(sol, w, h));
+  let msg = `${w}×${h} ・ 塗るマス ${Math.round(ratio * 100)}%<br>`;
+  if (res.unknown === 0) msg += '✅ 推測なしのロジックで解けます（答えは1つ）';
+  else msg += `⚠️ ロジックだけでは ${res.unknown} マスが確定しません（推測が必要／答えが複数の可能性）`;
+  if (MK.fixed) msg += '<br>🔧 自動補正済み';
+  if (ratio < 0.1 || ratio > 0.9) msg += '<br>💡 塗るマスが偏っています。しきい値や反転を調整すると遊びやすくなります';
+  $('#pvStatus').innerHTML = msg;
+  $('#btnFix').disabled = res.unknown === 0;
+}
+$('#optSize').addEventListener('change', () => MK.img && sampleImage());
+$('#optShape').addEventListener('change', () => MK.img && sampleImage());
+$('#optTh').addEventListener('input', () => { MK.auto = false; $('#optAuto').classList.remove('on'); binarize(); });
+$('#optAuto').addEventListener('click', () => { MK.auto = true; $('#optAuto').classList.add('on'); MK.img && sampleImage(); });
+$('#optInv').addEventListener('click', e => { MK.inv = !MK.inv; e.target.classList.toggle('on', MK.inv); MK.img && binarize(); });
+$('#optDenoise').addEventListener('click', e => { MK.denoise = !MK.denoise; e.target.classList.toggle('on', MK.denoise); MK.img && binarize(); });
+$('#btnFix').addEventListener('click', () => {
+  $('#btnFix').disabled = true; $('#pvStatus').textContent = '補正中…';
+  setTimeout(() => {
+    const r = makeSolvable(MK.sol, MK.w, MK.h);
+    MK.fixed = r.sol;
+    renderPreview();
+    toast(r.solved ? `${r.flips} マス修正して解けるようになりました` : 'これ以上の補正は難しいです');
+  }, 30);
+});
+$('#btnCreate').addEventListener('click', () => {
+  const sol = MK.fixed || MK.sol;
+  if (!sol.some(v => v)) { toast('塗るマスがありません'); return; }
+  const p = { id: 'c-' + Date.now(), name: $('#optName').value.trim() || 'マイパズル', w: MK.w, h: MK.h, sol, colors: MK.colors };
+  const list = LS.get(KEY.custom, []); list.unshift(p);
+  LS.set(KEY.custom, list);
+  startGame(p);
+});
+
+/* ---------- ゲーム ---------- */
+const board = $('#board'), ctx = board.getContext('2d');
+let G = null, L = null, tool = 'fill', zoom = false, timerId = null, lastTick = 0;
+const LIMIT = 30 * 60;
+
+function startGame(p, fresh) {
+  const clues = cluesOf(p.sol, p.w, p.h);
+  const prog = fresh ? null : LS.get(KEY.prog, {})[p.id];
+  G = {
+    p, clues, mode, st: new Int8Array(p.w * p.h), miss: new Uint8Array(p.w * p.h),
+    elapsed: 0, mistakes: 0, undo: [], hint: false, done: false, cur: null,
+  };
+  if (prog && prog.mode === mode && prog.st.length === p.w * p.h) {
+    G.st.set(prog.st); G.miss.set(prog.miss || []); G.elapsed = prog.elapsed; G.mistakes = prog.mistakes; G.hint = prog.hint;
+    toast('続きから再開します');
+  }
+  $('#gTitle').textContent = LS.get(KEY.rec, {})[p.id]?.cleared ? p.name : `${p.w}×${p.h} のパズル`;
+  $('#btnUndo').disabled = mode === 'challenge';
+  $('#btnHint').disabled = G.hint;
+  setZoom(false);
+  setTool('fill');
+  $('#resultDlg').classList.remove('show');
+  show('game');
+  requestAnimationFrame(() => { layout(); draw(); });
+  startTimer();
+}
+function saveProgress() {
+  const pr = LS.get(KEY.prog, {});
+  if (G.done) delete pr[G.p.id];
+  else pr[G.p.id] = { mode: G.mode, st: Array.from(G.st), miss: Array.from(G.miss), elapsed: G.elapsed, mistakes: G.mistakes, hint: G.hint };
+  LS.set(KEY.prog, pr);
+}
+function startTimer() {
+  clearInterval(timerId); lastTick = performance.now(); updateStats();
+  timerId = setInterval(() => {
+    const now = performance.now(), dt = (now - lastTick) / 1000; lastTick = now;
+    if (document.hidden || !G || G.done) return;
+    G.elapsed += dt;
+    if (G.mode === 'challenge' && remaining() <= 0) finish(false);
+    updateStats();
+  }, 250);
+}
+function stopTimer() { clearInterval(timerId); timerId = null; if (G && !G.done) saveProgress(); }
+function penaltyTotal() { let t = 0; for (let i = 0; i < G.mistakes; i++) t += [2, 4, 8][Math.min(i, 2)] * 60; return t; }
+function remaining() { return LIMIT - G.elapsed - penaltyTotal(); }
+function updateStats() {
+  $('#gTimer').textContent = G.mode === 'challenge' ? '⏱ ' + fmt(remaining()) : fmt(G.elapsed);
+  $('#gMiss').textContent = G.mode === 'challenge' && G.mistakes ? `❌${G.mistakes}` : '';
+}
+
+function layout() {
+  const wrap = $('#boardWrap'), { w, h } = G.p;
+  const mr = Math.max(1, ...G.clues.rows.map(a => a.length)), mc = Math.max(1, ...G.clues.cols.map(a => a.length));
+  const fr = 0.62, fc = 0.72;
+  const W = wrap.clientWidth - 12, H = wrap.clientHeight - 12;
+  let cs = Math.floor(Math.min(W / (w + mr * fr + 0.3), H / (h + mc * fc + 0.3), 44));
+  if (zoom) cs = Math.max(cs * 1.8, 28) | 0;
+  cs = Math.max(cs, 8);
+  L = { cs, fr, fc, left: Math.ceil(mr * fr * cs + cs * 0.3), top: Math.ceil(mc * fc * cs + cs * 0.3) };
+  const cw = L.left + w * cs + 2, ch = L.top + h * cs + 2, dpr = window.devicePixelRatio || 1;
+  board.style.width = cw + 'px'; board.style.height = ch + 'px';
+  board.width = Math.round(cw * dpr); board.height = Math.round(ch * dpr);
+  L.dpr = dpr;
+}
+function lineDone(isRow, i) {
+  const { w, h } = G.p;
+  const line = isRow ? rowOf(G.st, w, i) : colOf(G.st, w, h, i);
+  return sameArr(runs(line), isRow ? G.clues.rows[i] : G.clues.cols[i]);
+}
+function draw() {
+  if (!G || !L) return;
+  const { cs, left, top, fr, fc, dpr } = L, { w, h } = G.p;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#fffdf6'; ctx.fillRect(0, 0, board.width, board.height);
+  // 手がかりエリアの縞模様とカーソル行列のハイライト
+  for (let y = 0; y < h; y++) {
+    ctx.fillStyle = G.cur && G.cur.r === y ? '#ffe9a8' : y % 2 ? '#f3eedf' : '#faf6ea';
+    ctx.fillRect(0, top + y * cs, left, cs);
+  }
+  for (let x = 0; x < w; x++) {
+    ctx.fillStyle = G.cur && G.cur.c === x ? '#ffe9a8' : x % 2 ? '#f3eedf' : '#faf6ea';
+    ctx.fillRect(left + x * cs, 0, cs, top);
+  }
+  if (G.cur) {
+    ctx.fillStyle = 'rgba(255,214,90,.22)';
+    ctx.fillRect(left, top + G.cur.r * cs, w * cs, cs);
+    ctx.fillRect(left + G.cur.c * cs, top, cs, h * cs);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.max(8, Math.floor(cs * 0.55))}px "Segoe UI", "Helvetica Neue", sans-serif`;
+  for (let y = 0; y < h; y++) {
+    const cl = G.clues.rows[y].length ? G.clues.rows[y] : [0];
+    ctx.fillStyle = lineDone(true, y) ? '#b8b09a' : '#2a2f45';
+    cl.forEach((n, i) => ctx.fillText(n, left - cs * 0.15 - (cl.length - 1 - i) * fr * cs - fr * cs / 2, top + y * cs + cs / 2 + 1));
+  }
+  for (let x = 0; x < w; x++) {
+    const cl = G.clues.cols[x].length ? G.clues.cols[x] : [0];
+    ctx.fillStyle = lineDone(false, x) ? '#b8b09a' : '#2a2f45';
+    cl.forEach((n, i) => ctx.fillText(n, left + x * cs + cs / 2, top - cs * 0.12 - (cl.length - 1 - i) * fc * cs - fc * cs / 2 + 1));
+  }
+  const pad = Math.max(1, cs * 0.06);
+  for (let i = 0; i < w * h; i++) {
+    const x = left + (i % w) * cs, y = top + ((i / w) | 0) * cs;
+    if (G.st[i] === 1) {
+      ctx.fillStyle = '#2d3a5a'; ctx.fillRect(x + pad, y + pad, cs - pad * 2, cs - pad * 2);
+    } else if (G.st[i] === 2) {
+      const m = cs * 0.28;
+      ctx.strokeStyle = G.miss[i] ? '#e8364f' : '#9b927b'; ctx.lineWidth = Math.max(1.5, cs * (G.miss[i] ? 0.12 : 0.08));
+      ctx.beginPath(); ctx.moveTo(x + m, y + m); ctx.lineTo(x + cs - m, y + cs - m);
+      ctx.moveTo(x + cs - m, y + m); ctx.lineTo(x + m, y + cs - m); ctx.stroke();
+    }
+  }
+  // 罫線（5マスごとに太線）
+  for (let x = 0; x <= w; x++) {
+    const bold = x % 5 === 0 || x === w;
+    ctx.strokeStyle = bold ? '#4a4f63' : '#cfc7b2'; ctx.lineWidth = bold ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(left + x * cs, bold ? 0 : top); ctx.lineTo(left + x * cs, top + h * cs); ctx.stroke();
+  }
+  for (let y = 0; y <= h; y++) {
+    const bold = y % 5 === 0 || y === h;
+    ctx.strokeStyle = bold ? '#4a4f63' : '#cfc7b2'; ctx.lineWidth = bold ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(bold ? 0 : left, top + y * cs); ctx.lineTo(left + w * cs, top + y * cs); ctx.stroke();
+  }
+}
+
+/* 入力: ドラッグは最初に動いた方向の1列に固定 */
+let stroke = null;
+function cellAt(e) {
+  const rc = board.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rc.left - L.left) / L.cs), r = Math.floor((e.clientY - rc.top - L.top) / L.cs);
+  return r >= 0 && c >= 0 && r < G.p.h && c < G.p.w ? { r, c } : null;
+}
+board.addEventListener('pointerdown', e => {
+  if (!G || G.done || tool === 'pan' || stroke) return;
+  const cell = cellAt(e); if (!cell) return;
+  e.preventDefault();
+  board.setPointerCapture(e.pointerId);
+  const s = G.st[cell.r * G.p.w + cell.c];
+  let action;
+  if (tool === 'fill') action = s === 0 ? 'fill' : s === 1 && G.mode === 'challenge' ? 'none' : 'clear';
+  else action = s === 0 ? 'cross' : s === 2 ? 'clear' : 'none';
+  stroke = { id: e.pointerId, start: cell, axis: null, action, from: s, snap: G.st.slice(), changed: false };
+  G.cur = cell;
+  applyTo(cell);
+  if (stroke) draw();
+});
+board.addEventListener('pointermove', e => {
+  if (!stroke || e.pointerId !== stroke.id) return;
+  const cell = cellAt(e); if (!cell) return;
+  const { start } = stroke;
+  if (!stroke.axis && (cell.r !== start.r || cell.c !== start.c))
+    stroke.axis = Math.abs(cell.r - start.r) > Math.abs(cell.c - start.c) ? 'v' : 'h';
+  if (!stroke.axis) return;
+  const tgt = stroke.axis === 'h' ? { r: start.r, c: cell.c } : { r: cell.r, c: start.c };
+  const dr = Math.sign(tgt.r - start.r), dc = Math.sign(tgt.c - start.c);
+  let r = start.r, c = start.c;
+  while (stroke && (r !== tgt.r || c !== tgt.c)) { r += dr; c += dc; applyTo({ r, c }); }
+  if (!G.done) { G.cur = tgt; draw(); }
+});
+const endStroke = e => { if (stroke && e.pointerId === stroke.id) finishStroke(); };
+board.addEventListener('pointerup', endStroke);
+board.addEventListener('pointercancel', endStroke);
+function finishStroke() {
+  if (!stroke) return;
+  if (stroke.changed) {
+    if (G.mode === 'free') { G.undo.push(stroke.snap); if (G.undo.length > 200) G.undo.shift(); }
+    saveProgress();
+  }
+  stroke = null; G.cur = null;
+  checkClear();
+  draw();
+}
+function applyTo({ r, c }) {
+  const i = r * G.p.w + c, s = G.st[i], a = stroke.action;
+  if (a === 'none') return;
+  if (a === 'fill' && s === 0) {
+    if (G.mode === 'challenge' && !G.p.sol[i]) {
+      // ミス: 自動でバツを付けてペナルティ、以降このストロークは無効
+      G.st[i] = 2; G.miss[i] = 1;
+      const pen = [2, 4, 8][Math.min(G.mistakes, 2)];
+      G.mistakes++; vib(120); toast(`ミス！ −${pen}分`);
+      stroke.changed = true; stroke.action = 'none'; updateStats();
+      if (remaining() <= 0) { finishStroke(); finish(false); }
+      return;
+    }
+    G.st[i] = 1; stroke.changed = true; vib(8);
+  } else if (a === 'cross' && s === 0) { G.st[i] = 2; stroke.changed = true; }
+  else if (a === 'clear' && s === stroke.from && s !== 0 && !G.miss[i]) { G.st[i] = 0; stroke.changed = true; }
+}
+function checkClear() {
+  if (G.done) return;
+  const { w, h, sol } = G.p;
+  let ok;
+  if (G.mode === 'challenge') ok = sol.every((v, i) => !v || G.st[i] === 1);
+  else {
+    ok = true;
+    for (let y = 0; y < h && ok; y++) ok = lineDone(true, y);
+    for (let x = 0; x < w && ok; x++) ok = lineDone(false, x);
+  }
+  if (ok) finish(true);
+}
+function finish(win) {
+  if (G.done) return;
+  G.done = true; clearInterval(timerId); timerId = null; stroke = null; G.cur = null;
+  saveProgress();
+  const p = G.p;
+  if (win) {
+    for (let i = 0; i < G.st.length; i++) if (G.st[i] !== 1) G.st[i] = 0;
+    const recs = LS.get(KEY.rec, {}), r = recs[p.id] || {};
+    const t = G.elapsed + (G.mode === 'challenge' ? penaltyTotal() : 0);
+    const isBest = r.best == null || t < r.best;
+    recs[p.id] = { cleared: true, best: isBest ? t : r.best };
+    LS.set(KEY.rec, recs);
+    $('#rTitle').textContent = '🎉 クリア！';
+    $('#rInfo').textContent = `タイム ${fmt(t)}` + (G.mistakes ? `（ミス ${G.mistakes}回）` : '') + (isBest ? ' 🏆ベスト！' : '');
+    $('#gTitle').textContent = p.name;
+    vib([30, 60, 30]);
+  } else {
+    $('#rTitle').textContent = '⌛ タイムオーバー';
+    $('#rInfo').textContent = '残念！もう一度挑戦しよう';
+  }
+  draw();
+  $('#rName').textContent = win ? p.name : '';
+  const cv = $('#rCanvas');
+  cv.style.display = win ? 'block' : 'none';
+  if (win) {
+    drawPixels(cv, p, 'color');
+    const s = 220 / Math.max(p.w, p.h);
+    cv.style.width = p.w * s + 'px'; cv.style.height = p.h * s + 'px';
+    cv.classList.remove('reveal'); void cv.offsetWidth; cv.classList.add('reveal');
+  }
+  setTimeout(() => $('#resultDlg').classList.add('show'), win ? 500 : 0);
+}
+$('#rRetry').addEventListener('click', () => startGame(G.p, true));
+$('#rMenu').addEventListener('click', () => { $('#resultDlg').classList.remove('show'); renderMenu(); show('menu'); });
+
+function setTool(t) {
+  tool = t;
+  $$('.tool[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  board.classList.toggle('pan', t === 'pan');
+}
+function setZoom(z) {
+  zoom = z;
+  $('#boardWrap').classList.toggle('zoom', z);
+  $('#toolPan').hidden = !z;
+  $('#btnZoom').classList.toggle('on', z);
+  if (!z && tool === 'pan') setTool('fill');
+}
+$$('.tool[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+$('#btnZoom').addEventListener('click', () => { setZoom(!zoom); layout(); draw(); });
+$('#btnUndo').addEventListener('click', () => {
+  if (!G || G.done || !G.undo.length) return;
+  G.st = G.undo.pop(); saveProgress(); draw();
+});
+$('#btnReset').addEventListener('click', () => {
+  if (!G || !confirm('最初からやり直しますか？')) return;
+  startGame(G.p, true);
+});
+$('#btnHint').addEventListener('click', () => {
+  if (!G || G.done || G.hint) return;
+  // まだ正しくない行・列を1つずつ選んで答えを表示
+  const { w, h, sol } = G.p;
+  const wrong = i => (sol[i] === 1) !== (G.st[i] === 1);
+  const rows = [], cols = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (wrong(y * w + x)) { rows.push(y); break; }
+  for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) if (wrong(y * w + x)) { cols.push(x); break; }
+  if (!rows.length && !cols.length) return;
+  if (G.mode === 'free') G.undo.push(G.st.slice());
+  const reveal = i => { if (!G.miss[i]) G.st[i] = sol[i] ? 1 : 2; };
+  if (rows.length) { const y = rows[(Math.random() * rows.length) | 0]; for (let x = 0; x < w; x++) reveal(y * w + x); }
+  if (cols.length) { const x = cols[(Math.random() * cols.length) | 0]; for (let y = 0; y < h; y++) reveal(y * w + x); }
+  G.hint = true; $('#btnHint').disabled = true;
+  saveProgress(); checkClear(); draw();
+});
+window.addEventListener('resize', () => { if (G && $('#game').classList.contains('active')) { layout(); draw(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && G && !G.done) saveProgress(); });
+
+renderMenu();
+</script>
+</body>
+</html>
